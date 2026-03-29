@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OpenClaw Mission Control</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#0a0a0f;--surface:#12121a;--surface2:#1a1a25;--surface3:#222233;
+  --border:#2a2a3a;--border2:#3a3a4a;
+  --text:#e0e0e8;--text2:#8888a0;--text3:#555570;
+  --accent:#6366f1;--accent2:#818cf8;
+  --green:#22c55e;--yellow:#eab308;--red:#ef4444;--blue:#3b82f6;--orange:#f97316;
+  --purple:#a855f7;--cyan:#06b6d4;--pink:#ec4899;
+  --claude:#a855f7;--glm:#3b82f6;--mirror:#6b7280;
+}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;margin:0;padding:16px}
+.header{background:linear-gradient(135deg,var(--surface) 0%,var(--surface2) 100%);border:1px solid var(--border);padding:16px 24px;display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;border-radius:14px}
+.header h1{font-size:18px;font-weight:700;display:flex;align-items:center;gap:8px}
+.header-right{display:flex;align-items:center;gap:12px}
+.refresh-indicator{font-size:12px;color:var(--text3);display:flex;align-items:center;gap:4px}
+.refresh-dot{width:6px;height:6px;border-radius:50%;background:var(--green);animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+.nav{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap;background:var(--surface);padding:6px;border-radius:12px;border:1px solid var(--border)}
+.nav button{background:none;border:none;color:var(--text2);padding:8px 14px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:500;transition:all .2s;white-space:nowrap}
+.nav button:hover{background:var(--surface2);color:var(--text)}
+.nav button.on{color:var(--accent2);background:rgba(99,102,241,.12);box-shadow:0 0 0 1px rgba(99,102,241,.25)}
+.container{max-width:1400px;margin:0 auto}
+.panel{display:none}.panel.active{display:block}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:20px;margin-bottom:16px;transition:border-color .2s}
+.section-title{font-size:16px;font-weight:600;margin-bottom:14px;display:flex;align-items:center;gap:8px}
+
+/* Stats cards */
+.stats-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:16px}
+.stat-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px;transition:all .2s}
+.stat-card:hover{border-color:var(--accent);transform:translateY(-1px)}
+.stat-value{font-size:22px;font-weight:700;margin-bottom:2px}
+.stat-label{font-size:12px;color:var(--text2);font-weight:500}
+.stat-sub{font-size:11px;color:var(--text3);margin-top:4px}
+
+/* Model cards */
+.model-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-bottom:16px}
+.model-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px;position:relative;overflow:hidden}
+.model-card::before{content:'';position:absolute;top:0;left:0;right:0;height:3px}
+.model-card.claude::before{background:var(--claude)}
+.model-card.glm::before{background:var(--glm)}
+.model-card.mirror::before{background:var(--mirror)}
+.model-card.unknown::before{background:var(--text3)}
+.model-name{font-size:14px;font-weight:600;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.model-tag{font-size:11px;padding:2px 8px;border-radius:10px;font-weight:600}
+.model-tag.claude{background:rgba(168,85,247,.15);color:var(--claude)}
+.model-tag.glm{background:rgba(59,130,246,.15);color:var(--glm)}
+.model-tag.mirror{background:rgba(107,114,128,.15);color:var(--mirror)}
+.model-tag.unknown{background:rgba(85,85,112,.15);color:var(--text3)}
+.model-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.model-stat{display:flex;flex-direction:column;gap:2px}
+.model-stat-val{font-size:18px;font-weight:600}
+.model-stat-lbl{font-size:11px;color:var(--text2)}
+.model-bar{height:6px;background:var(--surface2);border-radius:3px;margin-top:10px;overflow:hidden}
+.model-bar-fill{height:100%;border-radius:3px;transition:width .6s ease}
+
+/* Chart area */
+.chart-section{margin-bottom:16px}
+.chart-container{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:20px;overflow-x:auto}
+.bar-chart{display:flex;align-items:flex-end;gap:8px;height:180px;padding-top:10px;min-width:fit-content}
+.bar-group{display:flex;flex-direction:column;align-items:center;gap:4px;flex:1;min-width:60px}
+.bar-stack{display:flex;flex-direction:column-reverse;align-items:center;width:100%;gap:2px;height:150px;justify-content:flex-start}
+.bar-segment{width:80%;border-radius:3px 3px 0 0;min-height:0;transition:height .6s ease;position:relative;cursor:pointer}
+.bar-segment:hover{opacity:.85;filter:brightness(1.2)}
+.bar-segment .tooltip{display:none;position:absolute;bottom:100%;left:50%;transform:translateX(-50%);background:var(--surface3);border:1px solid var(--border2);padding:6px 10px;border-radius:6px;font-size:11px;white-space:nowrap;z-index:10;pointer-events:none}
+.bar-segment:hover .tooltip{display:block}
+.bar-label{font-size:11px;color:var(--text2);text-align:center;white-space:nowrap}
+.chart-legend{display:flex;gap:16px;margin-top:12px;flex-wrap:wrap}
+.legend-item{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text2)}
+.legend-dot{width:10px;height:10px;border-radius:3px}
+
+/* Pie chart (CSS) */
+.pie-section{display:flex;gap:20px;align-items:center;flex-wrap:wrap}
+.pie-chart{width:140px;height:140px;border-radius:50%;position:relative;flex-shrink:0}
+.pie-legend{display:flex;flex-direction:column;gap:8px;flex:1;min-width:200px}
+.pie-legend-item{display:flex;align-items:center;gap:10px;font-size:13px}
+.pie-legend-dot{width:12px;height:12px;border-radius:3px;flex-shrink:0}
+.pie-legend-pct{font-weight:600;min-width:40px;text-align:right}
+.pie-legend-name{color:var(--text2);flex:1}
+.pie-legend-val{font-size:12px;color:var(--text3)}
+
+/* Activity Feed */
+.activity-item{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 16px;margin-bottom:6px;transition:border-color .2s;cursor:pointer}
+.activity-item:hover{border-color:var(--accent)}
+.activity-item.expanded{border-color:var(--accent)}
+.activity-header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.activity-meta{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+.activity-time{font-size:11px;color:var(--text3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.badge{font-size:10px;padding:3px 7px;border-radius:4px;font-weight:600;display:inline-block;line-height:1.2}
+.badge-tool{background:rgba(59,130,246,.12);color:#5c92ff}
+.badge-response{background:rgba(34,197,94,.12);color:var(--green)}
+.badge-tokens{background:rgba(234,179,8,.1);color:var(--yellow)}
+.activity-text{font-size:13px;color:var(--text);line-height:1.6;margin-top:6px;white-space:pre-wrap;word-break:break-word;max-height:60px;overflow:hidden;transition:max-height .3s ease}
+.activity-item.expanded .activity-text{max-height:none}
+.activity-full{display:none;margin-top:8px;padding-top:8px;border-top:1px solid var(--border);font-size:13px;color:var(--text);line-height:1.7;white-space:pre-wrap;word-break:break-word}
+.activity-item.expanded .activity-full{display:block}
+.expand-hint{font-size:11px;color:var(--text3);margin-top:4px;display:flex;align-items:center;gap:4px}
+.activity-item.expanded .expand-hint{display:none}
+.activity-tools{margin-top:6px;display:flex;flex-wrap:wrap;gap:3px}
+.tool-tag{font-size:11px;background:var(--surface2);border:1px solid var(--border);padding:3px 7px;border-radius:4px;color:var(--orange);font-family:'SF Mono','Fira Code',monospace}
+
+/* Sessions */
+.session-list{display:flex;flex-direction:column;gap:8px}
+.session-item{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px;transition:border-color .2s}
+.session-item:hover{border-color:var(--accent)}
+.session-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.session-key{font-family:'SF Mono','Fira Code',monospace;font-size:13px;color:var(--accent2)}
+.session-time{font-size:12px;color:var(--text2)}
+.session-stats{display:flex;gap:16px;flex-wrap:wrap}
+.session-stat{font-size:12px;color:var(--text2);display:flex;align-items:center;gap:4px}
+.session-stat strong{color:var(--text);font-weight:600}
+.session-models{display:flex;gap:4px;margin-top:8px;flex-wrap:wrap}
+
+/* Calendar / Cron */
+.calendar-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
+.cron-card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px;transition:border-color .2s}
+.cron-card:hover{border-color:var(--accent)}
+.cron-name{font-size:14px;font-weight:600;margin-bottom:6px;display:flex;align-items:center;gap:8px}
+.cron-dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.cron-dot.enabled{background:var(--green);box-shadow:0 0 6px rgba(34,197,94,.3)}
+.cron-dot.disabled{background:var(--red)}
+.cron-detail{font-size:12px;color:var(--text2);margin-top:4px}
+.cron-schedule{font-family:'SF Mono','Fira Code',monospace;font-size:11px;background:var(--surface2);padding:3px 8px;border-radius:4px;color:var(--accent2);display:inline-block;margin-top:6px}
+.cron-next{font-size:11px;color:var(--green);margin-top:6px}
+
+/* Week Schedule */
+.week-schedule{overflow-x:auto}
+.week-grid{display:grid;grid-template-columns:50px repeat(7,1fr);min-width:700px;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--surface)}
+.week-header{background:var(--surface2);padding:10px 6px;text-align:center;font-size:12px;font-weight:600;border-bottom:1px solid var(--border);border-right:1px solid var(--border)}
+.week-header:last-child{border-right:none}
+.week-header.today{color:var(--accent2);background:rgba(99,102,241,.08)}
+.time-col{padding:0 4px;text-align:right;font-size:10px;color:var(--text3);border-right:1px solid var(--border);height:48px;display:flex;align-items:flex-start;justify-content:flex-end;padding-top:2px}
+.day-col{border-right:1px solid var(--border);height:48px;position:relative;border-bottom:1px solid rgba(42,42,58,.5)}
+.day-col:last-child{border-right:none}
+.day-col:nth-child(even){background:rgba(255,255,255,.01)}
+.schedule-event{position:absolute;border-radius:4px;padding:2px 5px;font-size:10px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;z-index:2;line-height:1.3;border:1px solid rgba(255,255,255,.1);transition:z-index 0s,filter .15s,box-shadow .15s}
+.schedule-event:hover{z-index:10!important;filter:brightness(1.3);box-shadow:0 2px 8px rgba(0,0,0,.4)}
+.schedule-event .ev-tooltip{display:none;position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);background:var(--surface3);border:1px solid var(--border2);padding:6px 10px;border-radius:6px;font-size:11px;white-space:nowrap;z-index:20;pointer-events:none;color:var(--text)}
+.schedule-event:hover .ev-tooltip{display:block}
+.schedule-event.type-fixed{background:rgba(239,68,68,.2);color:#fca5a5;border-color:rgba(239,68,68,.3)}
+.schedule-event.type-cron{background:rgba(99,102,241,.2);color:var(--accent2);border-color:rgba(99,102,241,.3)}
+.schedule-event.type-task{background:rgba(34,197,94,.2);color:#86efac;border-color:rgba(34,197,94,.3)}
+.schedule-event.type-task.status-done{opacity:.5}
+.schedule-event.type-task.status-in-progress{background:rgba(234,179,8,.2);color:#fde047;border-color:rgba(234,179,8,.3)}
+.schedule-legend{display:flex;gap:16px;margin-top:12px;flex-wrap:wrap}
+.schedule-legend-item{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text2)}
+.schedule-legend-dot{width:10px;height:10px;border-radius:3px}
+.now-line{position:absolute;left:0;right:0;height:2px;background:var(--red);z-index:5;pointer-events:none}
+.now-line::before{content:'';position:absolute;left:-3px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--red)}
+
+/* Search */
+.search-box{display:flex;gap:8px;margin-bottom:16px}
+.search-box input{flex:1;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 14px;color:var(--text);font-size:14px;outline:none;transition:border-color .2s}
+.search-box input:focus{border-color:var(--accent)}
+.search-box input::placeholder{color:var(--text3)}
+.search-box button{background:var(--accent);border:none;color:white;padding:10px 20px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:600;transition:opacity .2s}
+.search-box button:disabled{opacity:.5;cursor:not-allowed}
+.search-result{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 16px;margin-bottom:6px}
+.search-file{font-size:12px;color:var(--accent2);font-family:'SF Mono','Fira Code',monospace;margin-bottom:4px}
+.search-match{font-size:13px;color:var(--text);line-height:1.6;padding:3px 0;border-bottom:1px solid var(--border)}
+.search-match:last-child{border-bottom:none}
+.search-match mark{background:rgba(234,179,8,.25);color:var(--yellow);padding:1px 2px;border-radius:2px}
+
+.empty-state{text-align:center;padding:50px 20px;color:var(--text2)}
+.empty-state .icon{font-size:40px;margin-bottom:10px}
+.load-more-btn{background:var(--surface);border:1px solid var(--border);color:var(--text2);padding:8px 16px;border-radius:6px;cursor:pointer;font-size:13px;margin:10px 0;transition:all .2s;width:100%;text-align:center}
+.load-more-btn:hover{border-color:var(--accent);color:var(--text)}
+
+@media(max-width:900px){
+  #chartsRow{grid-template-columns:1fr !important}
+}
+@media(max-width:768px){
+  body{padding:10px}
+  .stats-row{grid-template-columns:1fr 1fr}
+  .model-cards{grid-template-columns:1fr}
+  .calendar-grid{grid-template-columns:1fr}
+  .pie-section{flex-direction:column;align-items:center}
+  .nav{gap:4px;padding:4px}
+  .nav button{padding:6px 10px;font-size:12px}
+  .header{padding:12px 16px}
+  .header h1{font-size:16px}
+  #chartsRow{grid-template-columns:1fr !important}
+  .week-grid{min-width:600px}
+}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>🦞 Mission Control</h1>
+  <div class="header-right">
+    <div class="refresh-indicator"><span class="refresh-dot"></span><span id="refreshTimer">自动刷新</span></div>
+  </div>
+</div>
+
+<div class="nav" id="navBar">
+  <button data-tab="overview" class="on">📊 概览</button>
+  <button data-tab="activity">📋 活动日志</button>
+  <button data-tab="sessions">💬 会话</button>
+  <button data-tab="schedule">📅 周日程</button>
+  <button data-tab="calendar">⏰ 定时任务</button>
+  <button data-tab="search">🔍 搜索</button>
+</div>
+
+<div class="container">
+  <!-- Overview Panel -->
+  <div class="panel active" id="panel-overview">
+    <!-- Top stats row -->
+    <div class="stats-row" id="statsRow"></div>
+
+    <!-- Model breakdown cards -->
+    <div class="section-title">🤖 模型使用详情</div>
+    <div class="model-cards" id="modelCards"></div>
+
+    <!-- Charts row -->
+    <div style="display:grid;grid-template-columns:2fr 1fr;gap:16px;margin-bottom:16px" id="chartsRow">
+      <div class="chart-container">
+        <div class="section-title">📈 Token 消耗趋势（近 7 天）</div>
+        <div class="bar-chart" id="dailyChart"></div>
+        <div class="chart-legend" id="chartLegend"></div>
+      </div>
+      <div class="chart-container">
+        <div class="section-title">🍩 模型使用占比</div>
+        <div class="pie-section" id="pieSection"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Activity Feed -->
+  <div class="panel" id="panel-activity">
+    <div class="section-title">📋 最近活动</div>
+    <div id="activityList"><div class="loading" style="text-align:center;padding:40px;color:var(--text2)">加载中...</div></div>
+    <button class="load-more-btn" id="loadMoreBtn" style="display:none">加载更多</button>
+  </div>
+
+  <!-- Sessions -->
+  <div class="panel" id="panel-sessions">
+    <div class="section-title">💬 会话列表</div>
+    <div class="session-list" id="sessionList"><div class="loading" style="text-align:center;padding:40px;color:var(--text2)">加载中...</div></div>
+  </div>
+
+  <!-- Week Schedule -->
+  <div class="panel" id="panel-schedule">
+    <div class="section-title" style="justify-content:space-between">
+      <span>📅 周日程表</span>
+      <div class="week-nav">
+        <button id="prevWeekBtn" style="background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:6px 12px;border-radius:6px;cursor:pointer;font-size:12px">◀ 上一周</button>
+        <span id="weekLabel" style="font-size:13px;color:var(--text2);font-weight:500;margin:0 12px">本周</span>
+        <button id="nextWeekBtn" style="background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:6px 12px;border-radius:6px;cursor:pointer;font-size:12px">下一周 ▶</button>
+      </div>
+    </div>
+    <div class="week-schedule" id="weekSchedule"></div>
+    <div class="schedule-legend">
+      <div class="schedule-legend-item"><div class="schedule-legend-dot" style="background:rgba(239,68,68,.5)"></div>固定日程</div>
+      <div class="schedule-legend-item"><div class="schedule-legend-dot" style="background:rgba(99,102,241,.5)"></div>Cron 任务</div>
+      <div class="schedule-legend-item"><div class="schedule-legend-dot" style="background:rgba(34,197,94,.5)"></div>计划任务</div>
+      <div class="schedule-legend-item"><div class="schedule-legend-dot" style="background:rgba(234,179,8,.5)"></div>进行中</div>
+      <span style="color:var(--text3);font-size:11px">|</span>
+      <div class="schedule-legend-item"><div class="schedule-legend-dot" style="background:var(--purple)"></div>AI 负责</div>
+      <div class="schedule-legend-item"><div class="schedule-legend-dot" style="background:var(--green)"></div>用户负责</div>
+      <div class="schedule-legend-item"><div class="schedule-legend-dot" style="background:var(--orange)"></div>共同</div>
+    </div>
+  </div>
+
+  <!-- Calendar / Cron -->
+  <div class="panel" id="panel-calendar">
+    <div class="section-title">⏰ 定时任务</div>
+    <div id="calendarGrid" class="calendar-grid"><div class="loading" style="text-align:center;padding:40px;color:var(--text2)">加载中...</div></div>
+  </div>
+
+  <!-- Search -->
+  <div class="panel" id="panel-search">
+    <div class="section-title">🔍 全局搜索</div>
+    <div class="search-box">
+      <input type="text" id="searchInput" placeholder="搜索记忆、文档、对话...">
+      <button id="searchBtn">搜索</button>
+    </div>
+    <div id="searchResults">
+      <div class="empty-state"><div class="icon">🔍</div><p>输入关键词搜索所有记忆、文档和对话记录</p></div>
+    </div>
+  </div>
+</div>
+<script>
+(function(){
+'use strict';
+
+var BASE=window.location.origin;
+var urlP=new URLSearchParams(window.location.search);
+var TOKEN=urlP.get('token')||'';
+var allActivities=[];
+var activityLimit=50;
+var currentTab='overview';
+var refreshInterval=null;
+
+// Model color mapping
+var MODEL_COLORS={
+  'claude-opus-4-6':{color:'var(--claude)',bg:'rgba(168,85,247,.15)',cls:'claude',label:'Claude Opus'},
+  'glm-4.7':{color:'var(--glm)',bg:'rgba(59,130,246,.15)',cls:'glm',label:'GLM-4.7'},
+  'delivery-mirror':{color:'var(--mirror)',bg:'rgba(107,114,128,.15)',cls:'mirror',label:'Delivery Mirror'}
+};
+function getModelInfo(m){
+  return MODEL_COLORS[m]||{color:'var(--text3)',bg:'rgba(85,85,112,.15)',cls:'unknown',label:m||'Unknown'};
+}
+
+function esc(t){var d=document.createElement('div');d.textContent=t||'';return d.innerHTML}
+function fmtT(n){if(!n)return'0';if(n>=1e6)return(n/1e6).toFixed(1)+'M';if(n>=1e3)return(n/1e3).toFixed(0)+'K';return String(n)}
+function fmtBytes(b){if(b>=1e6)return(b/1e6).toFixed(1)+'MB';if(b>=1e3)return(b/1e3).toFixed(0)+'KB';return b+'B'}
+
+function fmtTime(ts){
+  try{
+    var d=new Date(ts);if(isNaN(d.getTime()))return ts;
+    var now=new Date();var diff=now-d;var dm=Math.floor(diff/6e4);var dh=Math.floor(diff/36e5);
+    var u8=new Date(d.getTime()+8*36e5);
+    var hh=String(u8.getUTCHours()).padStart(2,'0');
+    var mm=String(u8.getUTCMinutes()).padStart(2,'0');
+    var timeS=hh+':'+mm;
+    var mon=String(u8.getUTCMonth()+1).padStart(2,'0');
+    var day=String(u8.getUTCDate()).padStart(2,'0');
+    var dateS=mon+'/'+day;
+    if(dm<1)return'刚刚';if(dm<60)return dm+'分钟前';if(dh<24)return dh+'小时前 '+timeS;
+    return dateS+' '+timeS;
+  }catch(e){return ts}
+}
+
+function fmtDateTime(ts){
+  try{
+    var d=new Date(ts);if(isNaN(d.getTime()))return ts;
+    var u8=new Date(d.getTime()+8*36e5);
+    return u8.getUTCFullYear()+'-'+String(u8.getUTCMonth()+1).padStart(2,'0')+'-'+String(u8.getUTCDate()).padStart(2,'0')+' '+String(u8.getUTCHours()).padStart(2,'0')+':'+String(u8.getUTCMinutes()).padStart(2,'0');
+  }catch(e){return ts}
+}
+
+function highlightText(text,query){
+  var e=esc(text);var qE=query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  return e.replace(new RegExp('('+qE+')','gi'),'<mark>$1</mark>');
+}
+
+function apiUrl(p){var s=p.indexOf('?')>=0?'&':'?';return BASE+'/api'+p+s+'token='+encodeURIComponent(TOKEN)}
+
+function switchTab(t){
+  currentTab=t;
+  var bs=document.querySelectorAll('#navBar button');
+  for(var i=0;i<bs.length;i++)bs[i].classList.toggle('on',bs[i].getAttribute('data-tab')===t);
+  var ps=document.querySelectorAll('.panel');
+  for(var j=0;j<ps.length;j++)ps[j].classList.toggle('active',ps[j].id==='panel-'+t);
+  if(t==='overview'){loadStats();loadDailyStats();}
+  else if(t==='activity'){if(!allActivities.length)loadActivity();}
+  else if(t==='sessions')loadSessions();
+  else if(t==='schedule')loadSchedule();
+  else if(t==='calendar')loadCalendar();
+}
+
+// ---- STATS ----
+function loadStats(){
+  fetch(apiUrl('/stats')).then(function(r){return r.json()}).then(function(d){
+    var sr=document.getElementById('statsRow');
+    sr.innerHTML=
+      '<div class="stat-card"><div class="stat-value">'+fmtT(d.totalTokens)+'</div><div class="stat-label">总 Token</div><div class="stat-sub">输入 '+fmtT(d.totalInput)+' / 输出 '+fmtT(d.totalOutput)+'</div></div>'+
+      '<div class="stat-card"><div class="stat-value" style="color:var(--green)">'+(d.totalMessages||0).toLocaleString()+'</div><div class="stat-label">AI 回复数</div></div>'+
+      '<div class="stat-card"><div class="stat-value" style="color:var(--blue)">'+(d.sessions||0)+'</div><div class="stat-label">会话数</div></div>'+
+      '<div class="stat-card"><div class="stat-value" style="color:var(--orange)">'+(d.workspaceFiles||0)+'</div><div class="stat-label">工作区文件</div></div>'+
+      '<div class="stat-card"><div class="stat-value" style="color:var(--cyan)">'+(d.cronJobs||0)+'</div><div class="stat-label">定时任务</div></div>';
+
+    // Model cards
+    var mc=document.getElementById('modelCards');
+    var models=d.modelStats||{};
+    var totalCalls=0;for(var k in models)totalCalls+=models[k].count;
+    var html='';
+    for(var m in models){
+      var info=getModelInfo(m);var s=models[m];
+      var pct=totalCalls?Math.round(s.count/totalCalls*100):0;
+      html+='<div class="model-card '+info.cls+'">'+
+        '<div class="model-name"><span class="model-tag '+info.cls+'">'+esc(info.label)+'</span></div>'+
+        '<div class="model-stats">'+
+          '<div class="model-stat"><div class="model-stat-val">'+fmtT(s.totalTokens)+'</div><div class="model-stat-lbl">Token 消耗</div></div>'+
+          '<div class="model-stat"><div class="model-stat-val">'+s.count+'</div><div class="model-stat-lbl">调用次数</div></div>'+
+          '<div class="model-stat"><div class="model-stat-val">'+fmtT(s.input)+'</div><div class="model-stat-lbl">输入 Token</div></div>'+
+          '<div class="model-stat"><div class="model-stat-val">'+fmtT(s.output)+'</div><div class="model-stat-lbl">输出 Token</div></div>'+
+        '</div>'+
+        '<div class="model-bar"><div class="model-bar-fill" style="width:'+pct+'%;background:'+info.color+'"></div></div>'+
+        '<div style="font-size:11px;color:var(--text3);margin-top:4px;text-align:right">占比 '+pct+'%</div>'+
+      '</div>';
+    }
+    mc.innerHTML=html||'<div class="empty-state">暂无模型数据</div>';
+
+    // Pie chart
+    renderPie(models,totalCalls);
+  }).catch(function(e){console.error('Stats error:',e)});
+}
+
+function renderPie(models,total){
+  var sec=document.getElementById('pieSection');
+  if(!total){sec.innerHTML='<div class="empty-state">暂无数据</div>';return}
+  var items=[];
+  for(var m in models){
+    var info=getModelInfo(m);
+    items.push({model:m,info:info,count:models[m].count,tokens:models[m].totalTokens});
+  }
+  items.sort(function(a,b){return b.count-a.count});
+
+  // Build conic-gradient
+  var gradParts=[];var cumPct=0;
+  for(var i=0;i<items.length;i++){
+    var pct=items[i].count/total*100;
+    gradParts.push(items[i].info.color+' '+cumPct.toFixed(1)+'% '+(cumPct+pct).toFixed(1)+'%');
+    cumPct+=pct;
+  }
+  var pieHtml='<div class="pie-chart" style="background:conic-gradient('+gradParts.join(',')+')"></div>';
+
+  var legHtml='<div class="pie-legend">';
+  for(var j=0;j<items.length;j++){
+    var it=items[j];var p=Math.round(it.count/total*100);
+    legHtml+='<div class="pie-legend-item">'+
+      '<div class="pie-legend-dot" style="background:'+it.info.color+'"></div>'+
+      '<span class="pie-legend-pct">'+p+'%</span>'+
+      '<span class="pie-legend-name">'+esc(it.info.label)+'</span>'+
+      '<span class="pie-legend-val">'+it.count+' 次 · '+fmtT(it.tokens)+' tok</span>'+
+    '</div>';
+  }
+  legHtml+='</div>';
+  sec.innerHTML=pieHtml+legHtml;
+}
+
+// ---- DAILY CHART ----
+function loadDailyStats(){
+  fetch(apiUrl('/stats/daily?days=7')).then(function(r){return r.json()}).then(function(data){
+    var chart=document.getElementById('dailyChart');
+    var legend=document.getElementById('chartLegend');
+    var days=data.days||[];var models=data.models||[];
+    if(!days.length){chart.innerHTML='<div class="empty-state">暂无数据</div>';return}
+
+    // Find max total for scaling
+    var maxTotal=0;
+    for(var i=0;i<days.length;i++){
+      var dayTotal=0;
+      for(var m=0;m<models.length;m++){
+        var md=days[i].models[models[m]];
+        if(md)dayTotal+=md.tokens;
+      }
+      if(dayTotal>maxTotal)maxTotal=dayTotal;
+    }
+    if(!maxTotal)maxTotal=1;
+
+    var html='';
+    for(var i=0;i<days.length;i++){
+      var d=days[i];
+      var dateLabel=d.date.slice(5);// MM-DD
+      html+='<div class="bar-group"><div class="bar-stack">';
+      for(var m=0;m<models.length;m++){
+        var md=d.models[models[m]];
+        if(!md||!md.tokens)continue;
+        var info=getModelInfo(models[m]);
+        var h=Math.max(2,md.tokens/maxTotal*140);
+        html+='<div class="bar-segment" style="height:'+h+'px;background:'+info.color+';width:90%">'+
+          '<div class="tooltip">'+esc(info.label)+'<br>'+fmtT(md.tokens)+' tokens<br>'+md.count+' 次调用</div>'+
+        '</div>';
+      }
+      html+='</div><div class="bar-label">'+esc(dateLabel)+'</div></div>';
+    }
+    chart.innerHTML=html;
+
+    // Legend
+    var lh='';
+    for(var m=0;m<models.length;m++){
+      var info=getModelInfo(models[m]);
+      lh+='<div class="legend-item"><div class="legend-dot" style="background:'+info.color+'"></div>'+esc(info.label)+'</div>';
+    }
+    legend.innerHTML=lh;
+  }).catch(function(e){console.error('Daily stats error:',e)});
+}
+
+// ---- ACTIVITY ----
+function loadActivity(){
+  var c=document.getElementById('activityList');
+  c.innerHTML='<div style="text-align:center;padding:40px;color:var(--text2)">加载中...</div>';
+  fetch(apiUrl('/activity?limit=300')).then(function(r){return r.json()}).then(function(d){
+    allActivities=d||[];renderActivity();
+  }).catch(function(e){c.innerHTML='<div class="error" style="background:rgba(220,38,38,.1);border:1px solid rgba(220,38,38,.3);color:#f87171;padding:14px;border-radius:8px">加载失败: '+esc(e.message)+'</div>'});
+}
+
+function renderActivity(){
+  var c=document.getElementById('activityList');
+  var btn=document.getElementById('loadMoreBtn');
+  var shown=allActivities.slice(0,activityLimit);
+  if(!shown.length){c.innerHTML='<div class="empty-state"><div class="icon">📋</div><p>暂无活动记录</p></div>';btn.style.display='none';return}
+  var html='';
+  for(var i=0;i<shown.length;i++){
+    var a=shown[i];
+    var info=getModelInfo(a.model);
+    var typeBadge=a.type==='tool_use'?'<span class="badge badge-tool">🔧 工具</span>':'<span class="badge badge-response">💬 回复</span>';
+    var modelBadge=a.model?'<span class="badge" style="background:'+info.bg+';color:'+info.color+'">'+esc(info.label)+'</span>':'';
+    var tokenBadge=a.tokens?'<span class="badge badge-tokens">'+fmtT(a.tokens)+'</span>':'';
+    var toolsHtml='';
+    if(a.tools&&a.tools.length){
+      toolsHtml='<div class="activity-tools">';
+      for(var t=0;t<a.tools.length;t++)toolsHtml+='<span class="tool-tag">'+esc(a.tools[t].name)+'</span>';
+      toolsHtml+='</div>';
+    }
+    var textHtml=a.text?'<div class="activity-text">'+esc(a.text)+'</div>':'';
+    var fullHtml=a.fullText&&a.fullText.length>a.text.length?'<div class="activity-full">'+esc(a.fullText)+'</div>':'';
+    var expandHint=a.fullText&&a.fullText.length>a.text.length?'<div class="expand-hint">▸ 点击展开</div>':'';
+
+    html+='<div class="activity-item" onclick="this.classList.toggle(\'expanded\')">'+
+      '<div class="activity-header">'+
+        '<div class="activity-meta">'+typeBadge+modelBadge+tokenBadge+'</div>'+
+        '<span class="activity-time">'+fmtTime(a.timestamp)+'</span>'+
+      '</div>'+textHtml+expandHint+fullHtml+toolsHtml+
+    '</div>';
+  }
+  c.innerHTML=html;
+  btn.style.display=allActivities.length>activityLimit?'block':'none';
+}
+
+// ---- SESSIONS ----
+function loadSessions(){
+  var c=document.getElementById('sessionList');
+  c.innerHTML='<div style="text-align:center;padding:40px;color:var(--text2)">加载中...</div>';
+  fetch(apiUrl('/sessions')).then(function(r){return r.json()}).then(function(sessions){
+    if(!sessions||!sessions.length){c.innerHTML='<div class="empty-state"><div class="icon">💬</div><p>暂无会话</p></div>';return}
+    var html='';
+    for(var i=0;i<sessions.length;i++){
+      var s=sessions[i];
+      var modelTags='';
+      for(var m in s.modelsUsed){
+        var info=getModelInfo(m);
+        modelTags+='<span class="badge" style="background:'+info.bg+';color:'+info.color+'">'+esc(info.label)+' ×'+s.modelsUsed[m]+'</span> ';
+      }
+      html+='<div class="session-item">'+
+        '<div class="session-header">'+
+          '<span class="session-key">'+esc(s.key.slice(0,12))+'...</span>'+
+          '<span class="session-time">'+fmtDateTime(s.lastActivity)+'</span>'+
+        '</div>'+
+        '<div class="session-stats">'+
+          '<div class="session-stat">💬 <strong>'+s.messageCount+'</strong> 消息</div>'+
+          '<div class="session-stat">🤖 <strong>'+s.assistantCount+'</strong> AI回复</div>'+
+          '<div class="session-stat">🔤 <strong>'+fmtT(s.totalTokens)+'</strong> Token</div>'+
+          '<div class="session-stat">📦 <strong>'+fmtBytes(s.fileSize)+'</strong></div>'+
+        '</div>'+
+        '<div class="session-models" style="margin-top:6px">'+modelTags+'</div>'+
+      '</div>';
+    }
+    c.innerHTML=html;
+  }).catch(function(e){c.innerHTML='<div class="error" style="background:rgba(220,38,38,.1);border:1px solid rgba(220,38,38,.3);color:#f87171;padding:14px;border-radius:8px">加载失败: '+esc(e.message)+'</div>'});
+}
+
+// ---- WEEK SCHEDULE ----
+var weekOffset=0;
+
+function loadSchedule(){
+  Promise.all([
+    fetch(apiUrl('/schedule')).then(function(r){return r.json()}),
+    fetch(apiUrl('/calendar')).then(function(r){return r.json()})
+  ]).then(function(results){
+    var schedule=results[0]||{recurring:[],tasks:[]};
+    var cronJobs=results[1]||[];
+    renderWeekSchedule(schedule,cronJobs,weekOffset);
+  }).catch(function(e){
+    document.getElementById('weekSchedule').innerHTML='<div class="error" style="background:rgba(220,38,38,.1);border:1px solid rgba(220,38,38,.3);color:#f87171;padding:14px;border-radius:8px">加载失败: '+esc(e.message)+'</div>';
+  });
+}
+
+function inferRole(title){
+  // Auto-assign role based on keywords
+  var t=(title||'').toLowerCase();
+  if(t.indexOf('ai')>=0||t.indexOf('情报')>=0||t.indexOf('推送')>=0||t.indexOf('搜索')>=0||t.indexOf('分析')>=0||t.indexOf('监控')>=0){
+    return 'ai';
+  }
+  if(t.indexOf('周报')>=0||t.indexOf('拜访')>=0||t.indexOf('客户')>=0||t.indexOf('打球')>=0||t.indexOf('遛狗')>=0){
+    return 'user';
+  }
+  if(t.indexOf('会议')>=0||t.indexOf('讨论')>=0||t.indexOf('学习')>=0||t.indexOf('阅读')>=0){
+    return 'both';
+  }
+  return 'task';// Default, show neutral
+}
+
+function getRoleInfo(role){
+  if(role==='ai')return{color:'var(--purple)',bg:'rgba(168,85,247,.25)',label:'AI',icon:'🤖'};
+  if(role==='user')return{color:'var(--green)',bg:'rgba(34,197,94,.25)',label:'用户',icon:'👤'};
+  if(role==='both')return{color:'var(--orange)',bg:'rgba(249,115,22,.25)',label:'共同',icon:'🤝'};
+  return{color:'var(--text3)',bg:'rgba(85,85,112,.15)',label:'',icon:''};
+}
+
+function renderWeekSchedule(schedule,cronJobs,offset){
+  var container=document.getElementById('weekSchedule');
+  // Update week label
+  var weekLabel=document.getElementById('weekLabel');
+  if(weekLabel){
+    if(offset===0)weekLabel.textContent='本周';
+    else if(offset===-1)weekLabel.textContent='上周';
+    else if(offset===1)weekLabel.textContent='下周';
+    else if(offset<0)weekLabel.textContent=Math.abs(offset)+' 周前';
+    else weekLabel.textContent=offset+' 周后';
+  }
+
+  // Get week (Mon-Sun) in UTC+8 with offset
+  var now=new Date();
+  var utc8Now=new Date(now.getTime()+8*36e5);
+  var nowDay=utc8Now.getUTCDay();// 0=Sun
+  var mondayOffset=nowDay===0?-6:1-nowDay;
+  var monday=new Date(utc8Now.getTime()+mondayOffset*864e5+offset*7*864e5);
+
+  var dayNames=['周一','周二','周三','周四','周五','周六','周日'];
+  var startHour=7;var endHour=23;
+
+  // Build header
+  var html='<div class="week-grid">';
+  html+='<div class="week-header" style="font-size:10px;color:var(--text3)">时间</div>';
+  for(var d=0;d<7;d++){
+    var dayDate=new Date(monday.getTime()+d*864e5);
+    var dm=String(dayDate.getUTCMonth()+1)+'/'+String(dayDate.getUTCDate());
+    var isToday=toUTC8DateStr(now)===toUTC8DateStr(new Date(now.getTime()+d*864e5-(-mondayOffset)*864e5));
+    // Simpler: compare date strings
+    var thisDayStr=dayDate.getUTCFullYear()+'-'+String(dayDate.getUTCMonth()+1).padStart(2,'0')+'-'+String(dayDate.getUTCDate()).padStart(2,'0');
+    var todayStr=utc8Now.getUTCFullYear()+'-'+String(utc8Now.getUTCMonth()+1).padStart(2,'0')+'-'+String(utc8Now.getUTCDate()).padStart(2,'0');
+    isToday=thisDayStr===todayStr;
+    html+='<div class="week-header'+(isToday?' today':'')+'">'+dayNames[d]+'<br><span style="font-size:11px;font-weight:400;color:'+(isToday?'var(--accent2)':'var(--text3)')+'">'+dm+'</span></div>';
+  }
+
+  // Collect events per day-column (0-6) with hour/duration
+  var events=[];// {col:0-6, hour, duration, title, type, color, status, role}
+
+  // Recurring events from schedule
+  var recurring=schedule.recurring||[];
+  for(var i=0;i<recurring.length;i++){
+    var ev=recurring[i];
+    var col=(ev.day||1)-1;// day 1=Mon -> col 0
+    if(col<0)col=6;if(col>6)col=0;
+    var role=inferRole(ev.title);
+    events.push({col:col,hour:ev.hour||0,duration:ev.duration||60,title:ev.title||'',type:'fixed',color:ev.color||'#ef4444',status:'',role:role});
+  }
+
+  // Tasks from schedule
+  var tasks=schedule.tasks||[];
+  for(var i=0;i<tasks.length;i++){
+    var t=tasks[i];
+    if(!t.date)continue;
+    // Find which column this date falls in
+    for(var d=0;d<7;d++){
+      var dayDate=new Date(monday.getTime()+d*864e5);
+      var ds=dayDate.getUTCFullYear()+'-'+String(dayDate.getUTCMonth()+1).padStart(2,'0')+'-'+String(dayDate.getUTCDate()).padStart(2,'0');
+      if(ds===t.date){
+        var role=t.role||inferRole(t.title);
+        events.push({col:d,hour:t.hour||0,duration:t.duration||30,title:t.title||'',type:'task',color:t.color||'',status:t.status||'',role:role});
+        break;
+      }
+    }
+  }
+
+  // Cron jobs - try to map to schedule
+  for(var i=0;i<cronJobs.length;i++){
+    var job=cronJobs[i];
+    if(!job.enabled)continue;
+    var sched=job.schedule||{};
+    if(sched.kind==='every'&&sched.everyMs){
+      // Show on each day at approximate times
+      var intervalH=sched.everyMs/36e5;
+      if(intervalH>=24){
+        // Once a day or less - show on today (adjusted for offset)
+        var baseNow=new Date(now.getTime()+offset*7*864e5);
+        var baseUtc8Now=new Date(baseNow.getTime()+8*36e5);
+        var todayCol=(baseUtc8Now.getUTCDay()+6)%7;
+        var role=inferRole(job.name);
+        events.push({col:todayCol,hour:8,duration:15,title:'⏰ '+(job.name||'Cron'),type:'cron',color:'',status:'',role:role});
+      }
+      // Skip very frequent ones (< 1h)
+    } else if(sched.expr){
+      // Parse simple cron expressions
+      var parts=(sched.expr||'').split(/\s+/);
+      if(parts.length>=5){
+        var cronMin=parts[0];var cronHr=parts[1];var cronDow=parts[4];
+        var hr=parseInt(cronHr);if(isNaN(hr))hr=9;
+        // Adjust for timezone if needed
+        var tz=sched.tz||'';
+        var role=inferRole(job.name);
+        if(cronDow==='*'){
+          // Every day
+          for(var d=0;d<7;d++){
+            events.push({col:d,hour:hr,duration:15,title:'⏰ '+(job.name||'Cron'),type:'cron',color:'',status:'',role:role});
+          }
+        } else {
+          // Specific days (0=Sun or 1=Mon depending on system)
+          var dowList=cronDow.split(',');
+          for(var x=0;x<dowList.length;x++){
+            var dow=parseInt(dowList[x]);
+            if(isNaN(dow))continue;
+            var col=(dow+6)%7;// Convert 0=Sun to col 6
+            events.push({col:col,hour:hr,duration:15,title:'⏰ '+(job.name||'Cron'),type:'cron',color:'',status:'',role:role});
+          }
+        }
+      }
+    }
+  }
+
+  // Pre-compute overlap layout per day column using greedy lane assignment
+  for(var d=0;d<7;d++){
+    var dayEvts=[];
+    for(var i=0;i<events.length;i++){if(events[i].col===d)dayEvts.push(events[i])}
+    dayEvts.sort(function(a,b){return a.hour-b.hour||(b.duration-a.duration)});
+    // Greedy lane assignment
+    var lanes=[];// lanes[i] = end hour of last event in lane i
+    for(var i=0;i<dayEvts.length;i++){
+      var ev=dayEvts[i];var evEnd=ev.hour+ev.duration/60;var placed=false;
+      for(var l=0;l<lanes.length;l++){
+        if(ev.hour>=lanes[l]){ev._lane=l;lanes[l]=evEnd;placed=true;break;}
+      }
+      if(!placed){ev._lane=lanes.length;lanes.push(evEnd);}
+    }
+    // Build overlap clusters to determine total lanes per group
+    var clusters=[];
+    for(var i=0;i<dayEvts.length;i++){
+      var ev=dayEvts[i];var evEnd=ev.hour+ev.duration/60;var merged=false;
+      for(var c=0;c<clusters.length;c++){
+        if(ev.hour<clusters[c].end&&evEnd>clusters[c].start){
+          clusters[c].evts.push(ev);
+          if(ev.hour<clusters[c].start)clusters[c].start=ev.hour;
+          if(evEnd>clusters[c].end)clusters[c].end=evEnd;
+          clusters[c].maxLane=Math.max(clusters[c].maxLane,ev._lane);
+          merged=true;break;
+        }
+      }
+      if(!merged)clusters.push({start:ev.hour,end:evEnd,evts:[ev],maxLane:ev._lane});
+    }
+    for(var c=0;c<clusters.length;c++){
+      var tl=clusters[c].maxLane+1;
+      for(var i=0;i<clusters[c].evts.length;i++)clusters[c].evts[i]._totalLanes=tl;
+    }
+  }
+
+  // Render time rows
+  for(var h=startHour;h<=endHour;h++){
+    html+='<div class="time-col">'+String(h).padStart(2,'0')+':00</div>';
+    for(var d=0;d<7;d++){
+      html+='<div class="day-col" data-hour="'+h+'" data-col="'+d+'">';
+      // Now line
+      var thisDayDate=new Date(monday.getTime()+d*864e5);
+      var thisDayStr2=thisDayDate.getUTCFullYear()+'-'+String(thisDayDate.getUTCMonth()+1).padStart(2,'0')+'-'+String(thisDayDate.getUTCDate()).padStart(2,'0');
+      var todayStr2=utc8Now.getUTCFullYear()+'-'+String(utc8Now.getUTCMonth()+1).padStart(2,'0')+'-'+String(utc8Now.getUTCDate()).padStart(2,'0');
+      if(thisDayStr2===todayStr2){
+        var nowH=utc8Now.getUTCHours();var nowM=utc8Now.getUTCMinutes();
+        if(nowH===h){var pct=(nowM/60)*100;html+='<div class="now-line" style="top:'+pct+'%"></div>';}
+      }
+      // Render events starting in this hour
+      for(var e=0;e<events.length;e++){
+        var ev=events[e];
+        if(ev.col!==d||ev.hour<h||ev.hour>=h+1)continue;
+        var topPct=((ev.hour-h)*100);
+        var heightPx=Math.max(18,ev.duration/60*48);
+        var cls='schedule-event type-'+ev.type;
+        if(ev.status)cls+=' status-'+ev.status;
+        var totalCols=ev._totalLanes||1;var colIdx=ev._lane||0;
+        var colW=(100/totalCols);var leftP=(colIdx*colW);
+        var style='top:'+topPct+'%;height:'+heightPx+'px;left:calc('+leftP+'% + 1px);width:calc('+colW+'% - 2px);';
+        // Add role border
+        var roleInfo=getRoleInfo(ev.role);
+        if(roleInfo.color)style+='border-left:3px solid '+roleInfo.color+';';
+        if(ev.color&&ev.type==='fixed')style+='border-right:2px solid '+ev.color+';';
+        var endMin=Math.round((ev.hour+ev.duration/60)*60);
+        var endH2=Math.floor(endMin/60);var endM2=endMin%60;
+        var startMin=Math.round(ev.hour*60);var startH2=Math.floor(startMin/60);var startM2=startMin%60;
+        var timeRange=String(startH2).padStart(2,'0')+':'+String(startM2).padStart(2,'0')+' - '+String(endH2).padStart(2,'0')+':'+String(endM2).padStart(2,'0');
+        var roleIcon=roleInfo.icon?'<span style="font-size:9px;margin-right:3px">'+roleInfo.icon+'</span>':'';
+        html+='<div class="'+cls+'" style="'+style+'">';
+        html+=roleIcon+esc(ev.title);
+        html+='<div class="ev-tooltip">'+esc(ev.title)+'<br>'+timeRange+(roleInfo.label?'<br><span style="color:'+roleInfo.color+'">'+roleInfo.label+'</span>':'')+'</div>';
+        html+='</div>';
+      }
+      html+='</div>';
+    }
+  }
+  html+='</div>';
+  container.innerHTML=html;
+}
+
+function toUTC8DateStr(d){
+  var u=new Date(d.getTime()+8*36e5);
+  return u.getUTCFullYear()+'-'+String(u.getUTCMonth()+1).padStart(2,'0')+'-'+String(u.getUTCDate()).padStart(2,'0');
+}
+
+// ---- CALENDAR ----
+function loadCalendar(){
+  var c=document.getElementById('calendarGrid');
+  c.innerHTML='<div style="text-align:center;padding:40px;color:var(--text2)">加载中...</div>';
+  fetch(apiUrl('/calendar')).then(function(r){return r.json()}).then(function(jobs){
+    if(!jobs||!jobs.length){c.innerHTML='<div class="empty-state"><div class="icon">⏰</div><p>暂无定时任务</p></div>';return}
+    var html='';
+    for(var i=0;i<jobs.length;i++){
+      var job=jobs[i];
+      var dotCls=job.enabled?'enabled':'disabled';
+      var statusText=job.enabled?'运行中':'已停用';
+      var schedText='';
+      if(job.schedule){
+        if(job.schedule.expr){schedText='cron: '+job.schedule.expr;if(job.schedule.tz)schedText+=' ('+job.schedule.tz+')';}
+        else if(job.schedule.kind==='every'){var hrs=job.schedule.everyMs/36e5;schedText=hrs>=1?'每 '+hrs+' 小时':'每 '+(job.schedule.everyMs/6e4)+' 分钟';}
+        else if(job.schedule.kind==='at'){schedText='一次性: '+(job.schedule.at||'');}
+      }
+      var nextRun=job.nextRun?fmtTime(job.nextRun):'无';
+      html+='<div class="cron-card">'+
+        '<div class="cron-name"><span class="cron-dot '+dotCls+'"></span>'+esc(job.name||'未命名任务')+'</div>'+
+        '<div class="cron-detail">'+esc(statusText)+'</div>'+
+        (schedText?'<div class="cron-schedule">'+esc(schedText)+'</div>':'')+
+        '<div class="cron-next">⏭ 下次执行: '+esc(nextRun)+'</div>'+
+      '</div>';
+    }
+    c.innerHTML=html;
+  }).catch(function(e){c.innerHTML='<div class="error" style="background:rgba(220,38,38,.1);border:1px solid rgba(220,38,38,.3);color:#f87171;padding:14px;border-radius:8px">加载失败: '+esc(e.message)+'</div>'});
+}
+
+// ---- SEARCH ----
+function doSearch(){
+  var input=document.getElementById('searchInput');
+  var query=input.value.trim();
+  var btn=document.getElementById('searchBtn');
+  var rc=document.getElementById('searchResults');
+  if(!query){rc.innerHTML='<div class="empty-state"><div class="icon">🔍</div><p>输入关键词搜索所有记忆、文档和对话记录</p></div>';return}
+  btn.disabled=true;btn.textContent='搜索中...';
+  fetch(apiUrl('/search?q='+encodeURIComponent(query))).then(function(r){return r.json()}).then(function(data){
+    if(!data||!data.length){rc.innerHTML='<div class="empty-state"><div class="icon">🔍</div><p>未找到 "'+esc(query)+'" 的相关结果</p></div>';return}
+    var html='';
+    for(var i=0;i<data.length;i++){
+      var r=data[i];var mh='';
+      if(r.matches){for(var j=0;j<r.matches.length;j++){
+        var m=r.matches[j];var hl=highlightText(m.text,query);
+        var li=m.line>0?'<span style="color:var(--text2);font-size:10px">L'+m.line+'</span> ':'';
+        mh+='<div class="search-match">'+li+hl+'</div>';
+      }}
+      var ri=r.role?' ('+(r.role==='user'?'用户':'AI')+')':'';
+      var ti=r.timestamp?' · '+fmtTime(r.timestamp):'';
+      html+='<div class="search-result"><div class="search-file">'+esc(r.file)+ri+ti+' · '+(r.matchCount||0)+' 处匹配</div>'+mh+'</div>';
+    }
+    rc.innerHTML=html;
+  }).catch(function(e){rc.innerHTML='<div class="error" style="background:rgba(220,38,38,.1);border:1px solid rgba(220,38,38,.3);color:#f87171;padding:14px;border-radius:8px">搜索失败: '+esc(e.message)+'</div>'})
+  .finally(function(){btn.disabled=false;btn.textContent='搜索'});
+}
+
+// ---- AUTO REFRESH ----
+var refreshCountdown=60;
+function startAutoRefresh(){
+  refreshInterval=setInterval(function(){
+    refreshCountdown--;
+    var el=document.getElementById('refreshTimer');
+    if(el)el.textContent=refreshCountdown+'s 后刷新';
+    if(refreshCountdown<=0){
+      refreshCountdown=60;
+      if(currentTab==='overview'){loadStats();loadDailyStats();}
+      else if(currentTab==='activity')loadActivity();
+      else if(currentTab==='sessions')loadSessions();
+      else if(currentTab==='schedule')loadSchedule();
+    }
+  },1000);
+}
+
+// ---- INIT ----
+function init(){
+  var navBtns=document.querySelectorAll('#navBar button');
+  for(var i=0;i<navBtns.length;i++){
+    navBtns[i].addEventListener('click',function(){switchTab(this.getAttribute('data-tab'))});
+  }
+  var lmBtn=document.getElementById('loadMoreBtn');
+  if(lmBtn)lmBtn.addEventListener('click',function(){activityLimit+=50;renderActivity()});
+  var sBtn=document.getElementById('searchBtn');
+  if(sBtn)sBtn.addEventListener('click',doSearch);
+  var sInput=document.getElementById('searchInput');
+  if(sInput)sInput.addEventListener('keydown',function(e){if(e.key==='Enter')doSearch()});
+
+  // Week navigation
+  var prevWeekBtn=document.getElementById('prevWeekBtn');
+  if(prevWeekBtn)prevWeekBtn.addEventListener('click',function(){weekOffset--;loadSchedule();});
+  var nextWeekBtn=document.getElementById('nextWeekBtn');
+  if(nextWeekBtn)nextWeekBtn.addEventListener('click',function(){weekOffset++;loadSchedule();});
+
+  loadStats();loadDailyStats();
+  startAutoRefresh();
+}
+
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);
+else init();
+})();
+</script>
+</body>
+</html>

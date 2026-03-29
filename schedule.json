@@ -1,0 +1,23 @@
+{
+  "recurring": [
+    {
+      "day": 1,
+      "hour": 9,
+      "duration": 30,
+      "title": "Weekly standup",
+      "type": "fixed",
+      "color": "#ef4444",
+      "role": "user"
+    },
+    {
+      "day": 5,
+      "hour": 9,
+      "duration": 30,
+      "title": "Weekly review",
+      "type": "fixed",
+      "color": "#eab308",
+      "role": "user"
+    }
+  ],
+  "tasks": []
+}
